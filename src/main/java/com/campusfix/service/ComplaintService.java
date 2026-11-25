@@ -99,10 +99,14 @@ public final class ComplaintService {
 
     public List<Complaint> visibleTo(User user) {
         requireUser(user);
-        return repository.findAll().stream()
-            .filter(complaint -> canView(user, complaint))
-            .sorted(Comparator.comparing(this::priorityFor).reversed().thenComparing(Complaint::getCreatedAt))
-            .toList();
+        List<Complaint> visible = new ArrayList<>();
+        for (Complaint complaint : repository.findAll()) {
+            if (canView(user, complaint)) visible.add(complaint);
+        }
+        LocalDateTime evaluatedAt = now();
+        visible.sort(Comparator.comparingInt((Complaint ticket) -> scorer.score(ticket, evaluatedAt))
+            .reversed().thenComparing(Complaint::getCreatedAt));
+        return List.copyOf(visible);
     }
 
     public List<Complaint> all() {

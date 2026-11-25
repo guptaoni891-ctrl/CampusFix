@@ -62,7 +62,7 @@ def save(image, name):
 image, d = canvas(435)
 for i, (role, actions) in enumerate([
     ("Student", "Submit a complaint\nView own tickets and history\nAdd comments\nExport visible complaints"),
-    ("Administrator", "View the campus queue\nAssign or reassign work\nAdvance status and comment\nReview analytics and reports"),
+    ("Administrator", "View all complaints\nAssign or reassign work\nAdvance status and comment\nRead counts and export reports"),
     ("Technician", "View assigned tickets and history\nAdd progress notes\nStart or resolve assigned work\nExport visible complaints"),
 ]):
     x = 20 + i * 470
@@ -95,7 +95,7 @@ save(image, "workflow")
 
 image, d = canvas(660)
 for y, title, body in [
-    (15, "Swing presentation", "CampusFixFrame · ComplaintTablePanel · ComplaintDetailDialog · AnalyticsDashboardPanel"),
+    (15, "Swing presentation", "CampusFixFrame · ComplaintTablePanel · ComplaintDetailDialog"),
     (175, "Business services", "ComplaintService · ComplaintQueryService · AnalyticsService · ReportService"),
     (335, "Repository interfaces", "TicketRepository · TicketEventRepository"),
     (495, "Storage implementations", "File repositories → complaints.tsv and events.tsv\nSQLite repositories → complaints and complaint_events tables"),
@@ -105,42 +105,42 @@ for y, title, body in [
         arrow(d, [(720, y+125), (720, y+160)], "flow")
 save(image, "architecture")
 
-image, d = canvas(1210)
-box(d, 520, 10, 400, 102, "User «abstract»", "id · name · getRole()")
+image, d = canvas(1230)
+box(d, 520, 10, 400, 117, "User «abstract»", "− id, name, username\n+ getRole()")
 for x, name in [(190, "Student"), (566, "Administrator"), (942, "Technician")]:
-    box(d, x, 166, 310, 75, name)
-    arrow(d, [(x+155, 166), (x+155, 138), (720, 138), (720, 112)], "extends")
-box(d, 16, 292, 395, 106, "Complaint", "ticket ID · status · user IDs")
-box(d, 1029, 292, 395, 106, "TicketEvent", "complaint ID · actor ID · timestamp")
-arrow(d, [(411, 344), (1029, 344)], "association", (720, 311, "One complaint to zero or more events by ID"))
-box(d, 520, 424, 400, 75, "ComplaintService")
-arrow(d, [(520, 456), (207, 456), (207, 398)])
-arrow(d, [(920, 456), (1226, 456), (1226, 398)])
+    box(d, x, 166, 310, 113, name, "+ getRole()")
+    arrow(d, [(x+155, 166), (x+155, 146), (720, 146), (720, 127)], "extends")
+box(d, 16, 307, 420, 137, "Complaint", "− id, status, technicianId\n+ assignTo(), moveTo(), copy()")
+box(d, 1004, 307, 420, 137, "TicketEvent", "− complaintId, eventType, timestamp\n+ getComplaintId(), getTimestamp()")
+arrow(d, [(436, 368), (1004, 368)], "association", (720, 338, "One complaint to zero or more events by ID"))
+box(d, 499, 435, 442, 94, "ComplaintService", "+ create(), assign(), changeStatus()")
+arrow(d, [(499, 482), (225, 482), (225, 444)])
+arrow(d, [(941, 482), (1214, 482), (1214, 444)])
 for x, title, body in [
-    (15, "AnalyticsService", "uses ComplaintQueryService"),
-    (370, "PriorityScorer «interface»", ""),
-    (725, "SlaService", "uses SlaPolicy strategy"),
-    (1080, "TechnicianRecommendationService", "uses specialization matcher"),
+    (15, "AnalyticsService", "+ countByStatus()"),
+    (370, "PriorityScorer «interface»", "+ score()"),
+    (725, "SlaService", "+ deadlineFor(), assess()"),
+    (1080, "TechnicianRecommendationService", "+ recommendationsFor()"),
 ]:
     box(d, x, 569, 345, 108, title, body)
     tip = x+172
     if x == 15:
-        arrow(d, [(tip, 569), (tip, 535), (550, 535), (550, 499)])
+        arrow(d, [(tip, 569), (tip, 550), (550, 550), (550, 529)])
     else:
         port = {370:620, 725:785, 1080:880}[x]
-        arrow(d, [(port, 499), (port, 535), (tip, 535), (tip, 569)])
+        arrow(d, [(port, 529), (port, 550), (tip, 550), (tip, 569)])
 box(d, 371, 708, 343, 65, "WeightedPriorityScorer")
 arrow(d, [(542, 708), (542, 677)], "implements")
-box(d, 42, 843, 600, 70, "TicketRepository «interface»")
-box(d, 798, 843, 600, 70, "TicketEventRepository «interface»")
+box(d, 42, 843, 600, 103, "TicketRepository «interface»", "+ findAll(), nextId(), save()")
+box(d, 798, 843, 600, 103, "TicketEventRepository «interface»", "+ findByComplaintId(), nextId(), save()")
 for x in (342, 1098):
-    arrow(d, [(720, 499), (720, 805), (x, 805), (x, 843)])
+    arrow(d, [(720, 529), (720, 805), (x, 805), (x, 843)])
 for x, title, names in [
     (42, "Complaint storage", "FileTicketRepository\nSqliteTicketRepository"),
     (798, "Event storage", "FileTicketEventRepository\nSqliteTicketEventRepository\nInMemoryTicketEventRepository"),
 ]:
     box(d, x, 970, 600, 175, title, names)
-    arrow(d, [(x+300, 970), (x+300, 913)], "implements")
+    arrow(d, [(x+300, 970), (x+300, 946)], "implements")
 d.text((720, 1180), "Solid triangle  extends     Dashed triangle  implements     Dashed arrow  uses",
        fill=NAVY, font=font(20), anchor="mm")
 save(image, "class-diagram")

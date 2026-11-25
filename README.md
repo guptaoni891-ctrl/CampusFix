@@ -26,7 +26,7 @@ To run the **SQLite database edition**, install Maven and use a JDK 17 or later.
 mvn compile exec:java
 ```
 
-Maven adds Xerial SQLite JDBC 3.46.1.3 and SLF4J 2.0.16. Check for **SQLite** in the dashboard storage badge. If either SQLite repository fails to initialize, the app logs the failure and uses the local file repositories. The SQLite data lives in `data/campusfix.db`, while offline data uses separate files. The two modes do not synchronize.
+Maven adds Xerial SQLite JDBC 3.46.1.3 and SLF4J 2.0.16. Check for **SQLite** in the workspace status bar. If either SQLite repository fails to initialize, the app logs the failure and uses the local file repositories. The SQLite data lives in `data/campusfix.db`, while offline data uses separate files. The two modes do not synchronize.
 
 For an isolated SQLite demonstration, use a separate copy of the checkout or run the compiled entry point from an empty working directory with an absolute classpath. Use `--empty` to skip sample seeding. To run with cached JARs and without Maven, first compile via the offline test script, then put `out`, `sqlite-jdbc-3.46.1.3.jar`, `slf4j-api-2.0.16.jar`, and `slf4j-nop-2.0.16.jar` on the classpath (`;` on Windows, `:` on Unix), and run `com.campusfix.CampusFixApp` without `--file`. Set paths for your own checkout and dependency cache.
 
@@ -48,20 +48,12 @@ From an IDE, open `pom.xml` as a Maven project and run `com.campusfix.CampusFixA
 
 ## Core features
 
-- Polished role-specific dashboards with sidebar navigation, responsive cards, status badges, and consistent native Swing styling.
-- Student complaint submission with title, location, description, category, and severity.
-- Explainable administrator technician recommendations using category-specialty fit, active workload, and deterministic tie-breaking; assignment always requires manual confirmation.
-- Filterable administrator analytics with KPI cards, status/category/severity charts, creation trends, technician workload comparisons, and SLA compliance calculated from stored complaint and event data.
-- Factual technician performance comparison showing active work, completed tickets, measurable average resolution time, overdue assignments, and specialization without artificial scores.
-- Valid state sequence: **OPEN → ASSIGNED → IN_PROGRESS → RESOLVED**.
-- Detailed ticket views with full metadata, status progression, and chronological activity timelines.
-- Authorized student/admin comments, technician progress notes, and mandatory resolution notes.
-- Explainable priority score out of 100 using severity, category, complaint age, and operational/SLA urgency.
-- Calendar-time SLA monitoring with deadlines, remaining-time badges, due-soon warnings, overdue indicators, and reliable resolved-ticket compliance.
-- Combined status, severity, category, date-range, SLA, technician, and text filters with priority, creation-date, deadline, and workflow sorting.
-- JDBC SQLite persistence or versioned local-file persistence for tickets and activity events.
-- Background CSV reporting for all/filtered complaints, SLA performance, and technician workload; safely quotes multiline values and neutralizes spreadsheet formulas.
-- Exception handling for invalid permissions and invalid workflow transitions.
+- Students submit complaints with a category and priority, then see their own statuses and history.
+- Administrators assign or reassign work, move tickets through valid statuses, and count complaints by status.
+- Technicians see active and completed tickets in separate tabs and provide a resolution note before completing work.
+- All roles use standard Swing tabs and sortable tables. The details dialog shows the deadline and a chronological history table.
+- Complaint CSV exports follow the active table’s order. Administrators can also export deadline and technician summaries.
+- Local v1 files and optional SQLite/JDBC persist complaint state and activity.
 
 ## Java concepts demonstrated
 
@@ -84,7 +76,7 @@ src/main/java/com/campusfix/
 ├── model/          # User hierarchy, complaints, ticket events, enums
 ├── service/        # Workflow, authorization, querying, analytics, reporting, priority/SLA strategies
 ├── persistence/    # Ticket/event repositories for file and SQLite modes
-├── ui/             # Swing dashboard, details dialog, timeline components
+├── ui/             # Swing frame, complaint table, and history dialog
 └── util/           # CSV exporter
 src/test/java/com/campusfix/
 ├── SmokeTest.java  # Automated functional tests
@@ -110,60 +102,27 @@ Windows:
 
 With Maven and its dependencies available, `mvn test` is configured to run the same `SmokeTest` entry point with the test classpath. A direct JDBC test uses `java -ea -cp "<compiled output and dependency JARs>" com.campusfix.SmokeTest`. Tests create and reopen isolated repositories or temporary databases.
 
-The test suite validates login, inheritance, permissions, invalid inputs, ticket creation and assignment, state transitions, comments, progress and resolution notes, chronological event retrieval, malformed-event failures, persistence reloads, legacy `v1` compatibility, weighted priority boundaries and aging, SLA deadlines and resolved compliance, specialty/workload recommendations, safe in-progress reassignment, analytics aggregation, empty datasets, missing resolution history, combined filters, date boundaries, sorting, technician metrics, report authorization, CSV escaping, and spreadsheet-injection protection. SQLite event and analytics consistency tests run automatically when the JDBC driver is on the test classpath; the offline scripts explicitly report them as `NOT VERIFIED` otherwise.
+The test suite validates login, inheritance, permissions, invalid inputs, ticket creation and assignment, state transitions, comments, progress and resolution notes, chronological event retrieval, malformed-event failures, persistence reloads, legacy `v1` compatibility, priority levels and deadline boundaries, SLA deadlines and resolved compliance, specialty/workload recommendations, safe in-progress reassignment, analytics aggregation, empty datasets, missing resolution history, combined filters, date boundaries, sorting, technician metrics, report authorization, CSV escaping, and spreadsheet-injection protection. SQLite event and analytics consistency tests run automatically when the JDBC driver is on the test classpath; the offline scripts explicitly report them as `NOT VERIFIED` otherwise.
 
-## Analytics and reports
+## Deadline and reporting rules
 
-`AnalyticsService` is the single aggregation layer for complaint totals, status/category/severity distributions, resolution rate, overdue and due-soon counts, measurable resolution duration, technician workload/completions, SLA compliance, and daily creation trends. `ComplaintQueryService` applies every table and analytics filter using the same rules. The analytics screen clearly states that all KPIs and charts reflect the selected filters.
+The Statistics tab counts tickets by status. A deadline is calculated by adding 4 hours for CRITICAL, 24 for HIGH, 72 for MEDIUM, and 168 for LOW. Priority ranking uses 20, 40, 60, and 90 points for LOW through CRITICAL. Unresolved overdue work gets 10 extra points. Missing resolution events remain unknown in deadline summaries.
 
-Resolution averages include only complaints with a reliable persisted `TICKET_RESOLVED` event. SLA compliance excludes legacy resolved complaints whose outcome cannot be reconstructed. Empty or unknown percentages and durations display **Not available**, never a misleading zero.
+The assignment dialog orders technicians by category-specialty match, then active workload, then ID. The administrator confirms a choice. Reassignment preserves IN_PROGRESS and transfers access to the new assignee.
 
-Administrators can export:
+Use **File → Export visible complaints…** to export the active table in its current order. The service rechecks access. Use a fresh filename. The writer quotes multiline fields and protects formula-like text. The two administrator summary exports use campus-wide data.
 
-- all complaint details;
-- the currently filtered complaint set;
-- an SLA performance summary; or
-- a technician workload summary.
-
-Exports use `yyyy-MM-dd HH:mm:ss` timestamps and the same priority/SLA calculations as the GUI. The filtered complaint report follows the displayed rows and order. Choose a fresh filename for each export. User-entered values beginning with `=`, `+`, `-`, or `@` are prefixed before CSV quoting to defend against spreadsheet formula execution. Authentication passwords are never part of report models.
-
-## Explainable operational rules
-
-Priority is deterministic and capped at 100 points. The documented maximum weights are **severity 55**, **category 15**, **age 20**, and **operational urgency 10**. Age adds one point per six complete calendar hours. Operational urgency reflects the workflow state and whether the ticket is due soon or overdue. The ticket dialog and CSV export show the same component explanation calculated by `ComplaintService`.
-
-The default calendar-time SLA policy is:
-
-| Severity | Target | Due-soon window |
-| --- | ---: | ---: |
-| CRITICAL | 4 hours | 1 hour |
-| HIGH | 24 hours | 4 hours |
-| MEDIUM | 72 hours | 12 hours |
-| LOW | 168 hours | 24 hours |
-
-Resolved SLA compliance is calculated only when a persisted `TICKET_RESOLVED` event supplies a reliable timestamp. Legacy resolved complaints without that event display **Compliance unavailable** instead of inventing a completion time.
-
-Technician recommendations first rank direct category-specialty matches, then lower active workload, then technician ID for deterministic ties. If nobody has a direct specialty match, the dialog labels the choices as workload-ranked fallbacks. Administrators still choose and confirm the technician manually. Reassigning an `IN_PROGRESS` ticket preserves its status and writes a reassignment event containing the previous and new technician IDs.
-
-The file repositories attempt a same-directory atomic replacement and fall back when it fails. Complaint state and activity are separate writes in both storage modes. If the second write fails, the service reports that the complaint changed but its activity could not be recorded.
-
-## Demonstration in 5–10 minutes
-
-1. Log in as `student`, submit a new maintenance issue, and show its initial OPEN status.
-2. Switch to `admin` to see the new item in the queue and combine category, status, SLA, date, and technician filters.
-3. Open Analytics to demonstrate filtered KPI cards, Java2D charts, trends, and honest **Not available** historical metrics.
-4. Review technician performance, then select the ticket and inspect the specialty/workload recommendation before manually confirming assignment.
-5. Open the full ticket view to show its status progression and assignment event.
-6. Switch to `tech` or `tech2`, add a progress note, advance the ticket, and enter the required resolution note.
-7. Return to `admin` to export a filtered complaint report or SLA/technician summary, then reopen the app to demonstrate persistence.
-8. Explain the `User` hierarchy, repository interfaces, analytics/query services, authorization, and legacy-compatible storage.
+Each file repository writes a complete temporary sibling before replacement. Complaint state and activity are separate writes in both storage modes. If the second write fails, the service reports that the complaint changed and the activity could not be recorded.
 
 ## Submission materials
 
 - [Editable report](docs/CampusFix_Final_Report.docx), [printable report](docs/CampusFix_Final_Report.pdf), and [report source](docs/CampusFix_Final_Report.md).
-- [Final diagrams](docs/diagrams), [diagram source](docs/build_diagrams.py), and [live Swing screenshots](docs/screenshots). Earlier deliverables in `docs/` are historical versions.
+- [Final diagrams](docs/diagrams), [diagram source](docs/build_diagrams.py), and [live Swing screenshots](docs/screenshots/simplified). Earlier report files and screenshots outside this set are historical versions.
 - [Eight-minute demo](DEMO_SCRIPT.md), [viva questions](VIVA_QUESTIONS.md), [contribution guide](CONTRIBUTING.md), and [submission checklist](FINAL_SUBMISSION_CHECKLIST.md).
 
-The report uses Times New Roman, 12-point body text, 14-point headings, and 1.15 spacing. Fill in the team details in the editable report before exporting the personalized PDF and printing. The Swing capture command after compilation is `java -cp out com.campusfix.CaptureScreens docs/screenshots`. It needs a graphical session and uses temporary demo data.
+The report uses Times New Roman, 12-point body text, 14-point headings, and 1.15 spacing. Fill in the team details in the editable report before exporting the personalized PDF and printing. The Swing capture command after compilation is `java -cp out com.campusfix.CaptureScreens`. It needs a graphical session and uses temporary demo data.
+
+- [Source guide](CODE_EXPLANATION.md), [application flow](APPLICATION_FLOW.md), [concept map](OOP_CONCEPT_MAP.md), and [simplification changelog](CHANGELOG_SIMPLIFICATION.md).
 
 ## Before LMS submission
 

@@ -56,22 +56,27 @@ public final class OperationalIntelligenceTest {
             LOCAL_NOW.minusDays(10), Status.OPEN, null);
         PriorityAssessment maximum = scorer.assess(agedCritical, LOCAL_NOW);
         require(maximum.score() == 100, "Priority must cap at 100");
-        require(maximum.severityPoints() == 55 && maximum.categoryPoints() == 15
-            && maximum.agePoints() == 20 && maximum.operationalPoints() == 10,
-            "Priority breakdown must use documented weights");
+        require(maximum.severityPoints() == 90 && maximum.operationalPoints() == 10
+            && maximum.categoryPoints() == 0 && maximum.agePoints() == 0,
+            "Only the chosen priority and overdue status affect the score");
 
         Complaint futureLow = complaint(2, Category.OTHER, Severity.LOW,
             LOCAL_NOW.plusHours(5), Status.OPEN, null);
         PriorityAssessment nonNegative = scorer.assess(futureLow, LOCAL_NOW);
-        require(nonNegative.score() >= 0 && nonNegative.agePoints() == 0,
-            "Future timestamps must not create negative age points");
+        require(nonNegative.score() == 20, "Low priority before deadline");
 
         Complaint twelveHoursOld = complaint(3, Category.OTHER, Severity.LOW,
             LOCAL_NOW.minusHours(12), Status.OPEN, null);
-        require(scorer.assess(twelveHoursOld, LOCAL_NOW).agePoints() == 2,
-            "Age must add one point per six complete hours");
-        require(maximum.explanation().contains("Severity 55") && maximum.explanation().endsWith("100/100."),
-            "Priority must explain every weighted component");
+        require(scorer.score(twelveHoursOld, LOCAL_NOW) == 20, "Age alone must not change priority");
+        Complaint atDeadline = complaint(4, Category.CLEANING, Severity.HIGH,
+            LOCAL_NOW.minusHours(24), Status.OPEN, null);
+        require(scorer.score(atDeadline, LOCAL_NOW) == 60, "Equal to deadline is not late");
+        require(scorer.score(atDeadline, LOCAL_NOW.plusSeconds(1)) == 70, "Late ticket receives ten points");
+        Complaint resolved = complaint(5, Category.ELECTRICAL, Severity.HIGH,
+            LOCAL_NOW.minusDays(10), Status.RESOLVED, "T01");
+        require(scorer.score(resolved, LOCAL_NOW) == 60, "Resolved work receives no overdue bonus");
+        require(maximum.explanation().contains("90 + overdue bonus 10"),
+            "Priority must explain both components");
     }
 
     private static void testSlaCalculations() {

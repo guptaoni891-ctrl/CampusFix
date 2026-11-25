@@ -1,21 +1,12 @@
-# Eight Minute CampusFix Demonstration
+# Eight minute CampusFix demonstration
 
-Rehearse on the presentation laptop. Use an isolated demo working directory, bring both the editable report and the printed copy, and compile before the timer starts. Keep a clean demo data folder and one unique CSV output name ready. Assign the four speaking slots separately from claims about individual contributions.
+Use an isolated demo checkout, a JDK 17 or newer, and a fresh export filename. Run the test suite and launch the app before starting the timer. Every demo account uses `demo123`.
 
-| Clock | Speaker | Live actions and talking points |
+| Time | Presenter | Actions and explanation |
 | --- | --- | --- |
-| 0:00–2:00 | Member 1 | Introduce the problem of scattered maintenance messages and unclear ownership. Open the Swing sign-in, enter the student demo credentials, and show the student's queue. Point to the shared navigation and explain what changes by role. Hand over with the complaint form open. |
-| 2:00–4:00 | Member 2 | Submit an electrical issue for “Demo Lab 204” with a valid description and record its ID. Explain how `Student`, `Administrator`, and `Technician` extend `User`, and how `ComplaintService` calls the repository interfaces. Switch to admin, filter by the new ticket ID, and show the OPEN ticket and its timeline. |
-| 4:00–6:00 | Member 3 | Show the score breakdown and SLA deadline. Open **Assign technician**, explain specialty, active workload, and the ID tiebreak, and confirm the choice. Sign in as the chosen technician, advance to IN_PROGRESS, add a progress note and resolve with a valid note. Mention that reassignment during work preserves status and transfers access. |
-| 6:00–8:00 | Member 4 | Return to admin and show Analytics, the SLA compliance denominator, and a CSV export to a new demo filename. Point out the live storage badge. Explain the two SQLite tables, prepared statements, and verified repository reopen. Cite the offline and direct-JDBC test outcomes, state the single-process scope, and close with the ticket's final state. |
+| 0:00–1:45 | Member 1 | Sign in as `student`. Show **My complaints** and explain why the service checks ownership. In **New complaint**, enter “Workshop lamp failed”, “Workshop Room 5”, ELECTRICAL, HIGH, and “The workbench lamp does not turn on.” Submit, read the ID, and show OPEN. Explain that this row is one `Complaint` object. |
+| 1:45–3:45 | Member 2 | Use **File → Sign out**, then sign in as `admin`. Select the new ID in **All complaints**. Open **Assign technician**, pick `Samir Patel` and confirm. Open **View details** and show the deadline and assignment event. Explain `User` inheritance and why the service checks the administrator role. |
+| 3:45–5:45 | Member 3 | Sign out and sign in as `tech`. Select the ticket in **Assigned complaints**. Click **Update status**, then use **View details → Add progress note**. Click **Update status** again and enter “Replaced the lamp and tested it successfully.” Show the ticket in **Completed complaints** and select the resolution event to read its note. |
+| 5:45–8:00 | Member 4 | Return as `admin`. Show **Statistics**, then go back to **All complaints** and use **File → Export visible complaints…**. Explain `TicketRepository.save()`, the interchangeable file and SQLite classes, and prepared statements. Restart with the same demo directory and mode and verify the recorded ID and status. |
 
-## Exact demo inputs
-
-- Title — Demo Lab circuit trips
-- Location — Demo Lab 204
-- Description — The power strip trips whenever the workbench equipment is switched on.
-- Category and severity — ELECTRICAL and HIGH
-- Progress — Isolated the damaged power strip and tested the wall outlet.
-- Resolution — Replaced the damaged power strip and tested the workbench under load.
-
-If switching roles consumes time, keep the prepared seeded tickets available. Ticket #1001 starts in progress for the first technician, and #1006 provides a resolved example. If SQLite is unavailable during the rehearsal, use the offline launch and present the separately verified JDBC results accurately.
+For a short rehearsal, use the seeded in-progress ticket 1001 assigned to `tech`. For an offline demo, start with `run.bat` and explain the separately tested SQLite backend. For a SQLite demo, use `mvn compile exec:java` with dependencies already available and check the storage status at the bottom of the window.

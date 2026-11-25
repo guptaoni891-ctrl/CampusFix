@@ -5,10 +5,11 @@ import com.campusfix.model.Status;
 import com.campusfix.model.Technician;
 import com.campusfix.persistence.TicketRepository;
 import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /** Ranks technicians by specialty fit, then active workload, with deterministic tie-breaking. */
 public final class TechnicianRecommendationService {
@@ -25,16 +26,21 @@ public final class TechnicianRecommendationService {
 
     public List<TechnicianRecommendation> recommendationsFor(Complaint complaint) {
         Objects.requireNonNull(complaint, "complaint");
-        Map<String, Long> workload = repository.findAll().stream()
-            .filter(ticket -> ticket.getStatus() != Status.RESOLVED && ticket.getTechnicianId() != null)
-            .collect(Collectors.groupingBy(Complaint::getTechnicianId, Collectors.counting()));
-        return directory.technicians().stream()
-            .map(technician -> recommendation(technician, complaint, workload))
-            .sorted(Comparator
-                .comparingInt(TechnicianRecommendation::specialtyMatchScore).reversed()
-                .thenComparingLong(TechnicianRecommendation::activeWorkload)
-                .thenComparing(item -> item.technician().getId()))
-            .toList();
+        Map<String, Long> workload = new HashMap<>();
+        for (Complaint ticket : repository.findAll()) {
+            String technicianId = ticket.getTechnicianId();
+            if (ticket.getStatus() != Status.RESOLVED && technicianId != null) {
+                workload.put(technicianId, workload.getOrDefault(technicianId, 0L) + 1);
+            }
+        }
+        List<TechnicianRecommendation> options = new ArrayList<>();
+        for (Technician technician : directory.technicians()) {
+            options.add(recommendation(technician, complaint, workload));
+        }
+        options.sort(Comparator.comparingInt(TechnicianRecommendation::specialtyMatchScore).reversed()
+            .thenComparingLong(TechnicianRecommendation::activeWorkload)
+            .thenComparing(item -> item.technician().getId()));
+        return List.copyOf(options);
     }
 
     private TechnicianRecommendation recommendation(Technician technician, Complaint complaint,

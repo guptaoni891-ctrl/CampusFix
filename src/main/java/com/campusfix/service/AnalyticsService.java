@@ -42,7 +42,7 @@ public final class AnalyticsService {
     }
 
     private AnalyticsSnapshot aggregate(User actor, List<Complaint> complaints, ComplaintFilter filter) {
-        Map<Status, Long> statuses = enumCounts(Status.values());
+        Map<Status, Long> statuses = countByStatus(complaints);
         Map<Category, Long> categories = enumCounts(Category.values());
         Map<Severity, Long> severities = enumCounts(Severity.values());
         Map<LocalDate, Long> trend = new TreeMap<>();
@@ -54,7 +54,6 @@ public final class AnalyticsService {
         long slaBreached = 0;
 
         for (Complaint complaint : complaints) {
-            increment(statuses, complaint.getStatus());
             increment(categories, complaint.getCategory());
             increment(severities, complaint.getSeverity());
             trend.merge(complaint.getCreatedAt().toLocalDate(), 1L, Long::sum);
@@ -76,6 +75,13 @@ public final class AnalyticsService {
             average(resolutionDurations), categories, severities,
             technicianPerformance(actor, complaints, slaByComplaint), knownSla, slaMet, slaBreached,
             complianceRate, new LinkedHashMap<>(trend), filter);
+    }
+
+    /** Counts the same authorized snapshot that the workspace displays. */
+    public Map<Status, Long> countByStatus(List<Complaint> complaints) {
+        Map<Status, Long> counts = enumCounts(Status.values());
+        for (Complaint complaint : complaints) increment(counts, complaint.getStatus());
+        return Map.copyOf(counts);
     }
 
     private List<TechnicianPerformance> technicianPerformance(
