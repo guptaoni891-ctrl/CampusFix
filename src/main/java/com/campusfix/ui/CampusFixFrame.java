@@ -17,21 +17,28 @@ import com.campusfix.service.UserDirectory;
 import com.campusfix.service.ValidationException;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
@@ -55,7 +62,8 @@ public final class CampusFixFrame extends JFrame {
     private JTabbedPane tabs;
     private ComplaintTablePanel activeTable;
     private ComplaintTablePanel completedTable;
-    private JLabel statistics;
+    private JLabel totalComplaints;
+    private final Map<Status, JLabel> statusTotals = new EnumMap<>(Status.class);
     private boolean working;
 
     public CampusFixFrame(ComplaintService complaints, UserDirectory users) {
@@ -67,7 +75,7 @@ public final class CampusFixFrame extends JFrame {
         reports = new ReportService(complaints, queries, analytics);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setSize(940, 600);
-        setMinimumSize(new java.awt.Dimension(780, 460));
+        setMinimumSize(new Dimension(780, 460));
         setLocationRelativeTo(null);
         showLogin();
     }
@@ -117,7 +125,8 @@ public final class CampusFixFrame extends JFrame {
         tabs = new JTabbedPane();
         activeTable = ticketTable(true);
         completedTable = null;
-        statistics = null;
+        totalComplaints = null;
+        statusTotals.clear();
         tabs.addTab(actor.getRole() == Role.STUDENT ? "My complaints"
             : actor.getRole() == Role.ADMIN ? "All complaints" : "Assigned complaints", activeTable);
         if (actor.getRole() == Role.STUDENT) tabs.addTab("New complaint", complaintForm());
@@ -127,9 +136,16 @@ public final class CampusFixFrame extends JFrame {
         }
         if (actor.getRole() == Role.ADMIN) {
             JPanel summary = form("Complaint totals by status");
-            summary.setPreferredSize(new java.awt.Dimension(255, 148));
-            statistics = new JLabel();
-            field(summary, 0, "", statistics);
+            JPanel totals = new JPanel(new GridLayout(0, 1, 0, 3));
+            totalComplaints = UiColors.GREY.label("Total: …");
+            totals.add(totalComplaints);
+            for (Status state : Status.values()) {
+                JLabel count = UiColors.status(state).label(state + ": …");
+                statusTotals.put(state, count);
+                totals.add(count);
+            }
+            field(summary, 0, "", totals);
+            summary.setPreferredSize(new Dimension(255, summary.getPreferredSize().height));
             JPanel summaryPage = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 14, 14));
             summaryPage.add(summary);
             tabs.addTab("Statistics", summaryPage);
@@ -163,9 +179,11 @@ public final class CampusFixFrame extends JFrame {
 
     private ComplaintTablePanel ticketTable(boolean canUpdate) {
         ComplaintTablePanel panel = new ComplaintTablePanel();
-        panel.action("View details", this::openDetails);
-        if (actor.getRole() == Role.ADMIN) panel.action("Assign technician", this::assign);
-        if (canUpdate && actor.getRole() != Role.STUDENT) panel.action("Update status", this::advance);
+        panel.action("View details", UiColors.GREY, this::openDetails);
+        if (actor.getRole() == Role.ADMIN) panel.action("Assign technician", UiColors.BLUE, this::assign);
+        if (canUpdate && actor.getRole() != Role.STUDENT) {
+            panel.action("Update status", UiColors.GREY, this::advance);
+        }
         return panel;
     }
 
@@ -175,6 +193,19 @@ public final class CampusFixFrame extends JFrame {
         JTextField location = new JTextField(30);
         JComboBox<Category> category = new JComboBox<>(Category.values());
         JComboBox<Severity> priority = new JComboBox<>(Severity.values());
+        priority.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
+                super.getListCellRendererComponent(list, value, index, selected, focused);
+                if (!selected && value instanceof Severity severity) UiColors.priority(severity).apply(this);
+                return this;
+            }
+        });
+        UiColors.priority((Severity) priority.getSelectedItem()).apply(priority);
+        priority.addActionListener(event -> {
+            if (priority.getSelectedItem() instanceof Severity severity) UiColors.priority(severity).apply(priority);
+        });
         JTextArea description = new JTextArea(5, 30);
         description.setLineWrap(true);
         description.setWrapStyleWord(true);
@@ -183,7 +214,7 @@ public final class CampusFixFrame extends JFrame {
         field(panel, 2, "Category", category);
         field(panel, 3, "Priority", priority);
         field(panel, 4, "Description", new JScrollPane(description));
-        JButton submit = new JButton("Submit complaint");
+        JButton submit = UiColors.BLUE.button("Submit complaint");
         submit.addActionListener(event -> {
             User student = actor;
             String ticketTitle = title.getText();
@@ -214,7 +245,7 @@ public final class CampusFixFrame extends JFrame {
         return panel;
     }
 
-    private static void field(JPanel panel, int row, String title, java.awt.Component component) {
+    private static void field(JPanel panel, int row, String title, Component component) {
         GridBagConstraints cell = new GridBagConstraints();
         cell.gridy = row;
         cell.insets = new Insets(4, 5, 4, 5);
@@ -244,18 +275,15 @@ public final class CampusFixFrame extends JFrame {
                     current.add(row);
                 }
             }
-            String summary = "";
-            if (viewer.getRole() == Role.ADMIN) {
-                var counts = analytics.countByStatus(visible);
-                summary = "<html>Total: " + current.size();
-                for (Status state : Status.values()) summary += "<br>" + state + ": " + counts.get(state);
-                summary += "</html>";
-            }
-            return new WorkspaceRows(current, completed, summary);
+            Map<Status, Long> counts = viewer.getRole() == Role.ADMIN ? analytics.countByStatus(visible) : Map.of();
+            return new WorkspaceRows(current, completed, counts);
         }, rows -> {
             activeTable.showRows(rows.current());
             if (completedTable != null) completedTable.showRows(rows.completed());
-            if (statistics != null) statistics.setText(rows.summary());
+            if (totalComplaints != null) {
+                totalComplaints.setText("Total: " + rows.current().size());
+                statusTotals.forEach((state, count) -> count.setText(state + ": " + rows.counts().get(state)));
+            }
         });
     }
 
@@ -280,15 +308,15 @@ public final class CampusFixFrame extends JFrame {
         User admin = actor;
         runTask("Loading technicians…", () -> complaints.recommendTechnicians(admin, ticket.getId()), options -> {
             if (options.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "No technicians are available.");
+                showWarning("No technicians are available.");
                 return;
             }
             JComboBox<Technician> choices = new JComboBox<>();
             for (var option : options) choices.addItem(option.technician());
-            int result = JOptionPane.showConfirmDialog(this, new Object[] {
-                "Technicians are ordered by specialty match and active workload.", choices
-            }, "Assign technician", JOptionPane.OK_CANCEL_OPTION);
-            if (result != JOptionPane.OK_OPTION) return;
+            boolean confirmed = UiColors.BLUE.confirm(this,
+                "Technicians are ordered by specialty match and active workload.", choices,
+                "Assign technician", "Assign");
+            if (!confirmed) return;
             Technician selected = (Technician) choices.getSelectedItem();
             runTask("Saving assignment…", () -> {
                 complaints.assign(admin, ticket.getId(), selected);
@@ -306,10 +334,11 @@ public final class CampusFixFrame extends JFrame {
             note = null;
         } else if (ticket.getStatus() == Status.IN_PROGRESS) {
             next = Status.RESOLVED;
-            note = JOptionPane.showInputDialog(this, "Resolution note (at least 10 characters)");
+            note = UiColors.GREEN.prompt(this, "Resolution note (at least 10 characters)",
+                "Resolve complaint", "Resolve");
             if (note == null) return;
         } else {
-            JOptionPane.showMessageDialog(this, "Only assigned or in-progress complaints can advance.");
+            showWarning("Only assigned or in-progress complaints can advance.");
             return;
         }
         User operator = actor;
@@ -322,7 +351,7 @@ public final class CampusFixFrame extends JFrame {
     private void export(ReportType type) {
         var selected = tabs.getSelectedComponent();
         if (type == null && !(selected instanceof ComplaintTablePanel)) {
-            JOptionPane.showMessageDialog(this, "Open a complaint tab before exporting visible rows.");
+            showWarning("Open a complaint tab before exporting visible rows.");
             return;
         }
         List<Integer> ids = selected instanceof ComplaintTablePanel table ? table.visibleIds() : List.of();
@@ -335,7 +364,8 @@ public final class CampusFixFrame extends JFrame {
             if (type == null) reports.exportVisibleSelection(viewer, file, ids);
             else reports.export(viewer, file, type, ComplaintFilter.none());
             return file;
-        }, saved -> JOptionPane.showMessageDialog(this, "Saved " + saved.getFileName()));
+        }, saved -> UiColors.GREEN.message(this, "Saved " + saved.getFileName(), "Message",
+            JOptionPane.INFORMATION_MESSAGE));
     }
 
     private <T> void runTask(String message, Callable<T> task, Consumer<T> finished) {
@@ -365,7 +395,11 @@ public final class CampusFixFrame extends JFrame {
     }
 
     private void showError(Throwable error) {
-        JOptionPane.showMessageDialog(this, error.getMessage(), "CampusFix", JOptionPane.ERROR_MESSAGE);
+        UiColors.RED.message(this, error.getMessage(), "CampusFix", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void showWarning(String message) {
+        UiColors.AMBER.message(this, message, "CampusFix", JOptionPane.WARNING_MESSAGE);
     }
 
     private void showPanel(JPanel panel) {
@@ -375,5 +409,5 @@ public final class CampusFixFrame extends JFrame {
     }
 
     private record WorkspaceRows(List<ComplaintTablePanel.Row> current,
-                                 List<ComplaintTablePanel.Row> completed, String summary) {}
+                                 List<ComplaintTablePanel.Row> completed, Map<Status, Long> counts) {}
 }

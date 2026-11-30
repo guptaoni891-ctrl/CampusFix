@@ -1,5 +1,6 @@
 package com.campusfix;
 
+import com.campusfix.model.Severity;
 import com.campusfix.model.Status;
 import com.campusfix.persistence.FileTicketEventRepository;
 import com.campusfix.persistence.FileTicketRepository;
@@ -10,16 +11,22 @@ import com.campusfix.service.WeightedPriorityScorer;
 import com.campusfix.ui.CampusFixFrame;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Window;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.Callable;
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JFileChooser;
@@ -33,6 +40,9 @@ import javax.swing.SwingUtilities;
 
 /** Captures live Swing component trees without recording the surrounding desktop. */
 public final class CaptureScreens {
+    private static final Instant SEED_TIME = Instant.parse("2026-11-30T00:00:00Z");
+    private static final Clock TEST_CLOCK = Clock.fixed(SEED_TIME.plus(22, ChronoUnit.HOURS), ZoneOffset.UTC);
+
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args.length == 0 ? "docs/screenshots/simplified" : args[0]);
         Files.createDirectories(output);
@@ -40,8 +50,8 @@ public final class CaptureScreens {
         CampusFixFrame frame = null;
         try {
             UserDirectory users = new UserDirectory();
-            ComplaintService service = openService(fixture, users);
-            DemoSeeder.seedIfEmpty(service, users);
+            DemoSeeder.seedIfEmpty(openService(fixture, users, Clock.fixed(SEED_TIME, ZoneOffset.UTC)), users);
+            ComplaintService service = openService(fixture, users, TEST_CLOCK);
             service.addComment(users.login("student", "demo123"), 1001, "The lab connection still drops during class.");
             service.addProgressNote(users.login("tech", "demo123"), 1001, "Checked the access point and isolated the affected switch.");
             frame = edt(() -> {
@@ -53,10 +63,25 @@ public final class CaptureScreens {
             capture(app, output, "01-login");
             login(app, "student");
             waitFor(() -> tableReady(app));
+            verifyCell(app, 1002, "Priority", "CRITICAL", 0xFEE2E2, 0xB91C1C);
+            verifyCell(app, 1001, "Priority", "HIGH", 0xFFEDD5, 0xC2410C);
+            verifyCell(app, 1005, "Priority", "LOW", 0xDCFCE7, 0x15803D);
+            verifyCell(app, 1002, "Deadline", "(overdue)", 0xFEE2E2, 0xB91C1C);
+            verifyCell(app, 1001, "Deadline", "(due soon)", 0xFEF3C7, 0xA16207);
+            verifyCell(app, 1005, "Deadline", "(on track)", 0xDCFCE7, 0x15803D);
             capture(app, output, "02-student-complaints");
             tab(app, "New complaint");
+            edt(() -> {
+                verifyColors(button(app, "Submit complaint"), 0xDBEAFE, 0x1E40AF);
+                var priority = find(app, JComboBox.class, combo -> combo.getSelectedItem() instanceof Severity);
+                verifyColors(priority, 0xDCFCE7, 0x15803D);
+                priority.setSelectedItem(Severity.HIGH);
+                verifyColors(priority, 0xFFEDD5, 0xC2410C);
+                return null;
+            });
             capture(app, output, "03-new-complaint");
             JDialog validation = modal(app, "Submit complaint", "CampusFix");
+            verifyMessage(validation, 0xFEE2E2, 0xB91C1C);
             close(validation);
             edt(() -> {
                 find(app, JTextField.class, field -> labeled(field, "Title")).setText("Workshop lamp failed");
@@ -67,42 +92,94 @@ public final class CaptureScreens {
             });
             click(app, "Submit complaint");
             waitFor(() -> hasTicket(app, 1007, Status.OPEN));
+            verifyCell(app, 1007, "Priority", "HIGH", 0xFFEDD5, 0xC2410C);
             login(app, "admin");
             waitFor(() -> hasTicket(app, 1007, Status.OPEN));
+            verifyCell(app, 1004, "Priority", "MEDIUM", 0xFEF3C7, 0xA16207);
+            verifyCell(app, 1007, "Status", "OPEN", 0xFEF3C7, 0xA16207);
             capture(app, output, "04-administrator-complaints");
             edt(() -> {
                 JTable table = find(app, JTable.class, Component::isShowing);
                 table.getRowSorter().toggleSortOrder(1);
+                table.moveColumn(4, 3);
+                return null;
+            });
+            verifyCell(app, 1001, "Status", "IN_PROGRESS", 0xF3E8FF, 0x6B21A8);
+            edt(() -> {
+                find(app, JTable.class, Component::isShowing).moveColumn(3, 4);
                 return null;
             });
             select(app, 1001);
             JDialog details = modal(app, "View details", "Complaint #1001");
+            edt(() -> {
+                verifyColors(find(details, JLabel.class, label -> "Priority: HIGH".equals(label.getText())),
+                    0xFFEDD5, 0xC2410C);
+                verifyColors(find(details, JLabel.class, label -> "Status: IN_PROGRESS".equals(label.getText())),
+                    0xF3E8FF, 0x6B21A8);
+                verifyColors(find(details, JLabel.class, label -> label.getText().endsWith("(DUE SOON)")),
+                    0xFEF3C7, 0xA16207);
+                return null;
+            });
             capture(details, output, "05-complaint-history");
-            close(details);
+            JDialog comment = modal(details, "Add comment", "Add comment");
+            edt(() -> {
+                verifyColors(button(comment, "Save"), 0xDBEAFE, 0x1E40AF);
+                find(comment, JTextField.class, Component::isShowing).setText("Verified the reported network issue.");
+                return null;
+            });
+            click(comment, "Save");
+            waitFor(() -> dialog("Complaint #1001") != null);
+            close(edt(() -> dialog("Complaint #1001")));
+            if (service.eventsFor(users.login("admin", "demo123"), 1001).stream()
+                .noneMatch(event -> "Verified the reported network issue.".equals(event.getNote()))) {
+                throw new AssertionError("Comment was not saved");
+            }
             select(app, 1007);
+            JDialog warning = modal(app, "Update status", "CampusFix");
+            verifyMessage(warning, 0xFEF3C7, 0xA16207);
+            close(warning);
             JDialog assignment = modal(app, "Assign technician", "Assign technician");
+            edt(() -> {
+                verifyColors(button(assignment, "Assign"), 0xDBEAFE, 0x1E40AF);
+                verifyColors(button(assignment, "Cancel"), 0xF3F4F6, 0x374151);
+                return null;
+            });
             capture(assignment, output, "06-assignment");
-            click(assignment, "OK");
+            click(assignment, "Cancel");
+            if (!edt(() -> hasTicket(app, 1007, Status.OPEN))) throw new AssertionError("Cancel changed complaint status");
+            JDialog confirmedAssignment = modal(app, "Assign technician", "Assign technician");
+            click(confirmedAssignment, "Assign");
             waitFor(() -> hasTicket(app, 1007, Status.ASSIGNED));
+            verifyCell(app, 1007, "Status", "ASSIGNED", 0xDBEAFE, 0x1E40AF);
             tab(app, "Statistics");
-            if (!edt(() -> find(app, JLabel.class, label -> label.isShowing()
-                && label.getText().contains("Total: 7")) != null)) throw new AssertionError("Missing statistics");
+            edt(() -> {
+                verifyColors(find(app, JLabel.class, label -> "Total: 7".equals(label.getText())),
+                    0xF3F4F6, 0x374151);
+                verifyColors(find(app, JLabel.class, label -> "OPEN: 3".equals(label.getText())),
+                    0xFEF3C7, 0xA16207);
+                return null;
+            });
             capture(app, output, "07-statistics");
             login(app, "tech");
             waitFor(() -> hasTicket(app, 1007, Status.ASSIGNED));
+            verifyCell(app, 1007, "Status", "ASSIGNED", 0xDBEAFE, 0x1E40AF);
             capture(app, output, "08-technician-complaints");
             select(app, 1007);
             click(app, "Update status");
             waitFor(() -> hasTicket(app, 1007, Status.IN_PROGRESS));
+            verifyCell(app, 1007, "Status", "IN_PROGRESS", 0xF3E8FF, 0x6B21A8);
             select(app, 1007);
-            JDialog resolution = modal(app, "Update status", "Input");
+            JDialog resolution = modal(app, "Update status", "Resolve complaint");
             edt(() -> {
                 find(resolution, JTextField.class, Component::isShowing).setText("Replaced and tested the lamp.");
+                verifyColors(button(resolution, "Resolve"), 0xDCFCE7, 0x15803D);
                 return null;
             });
-            click(resolution, "OK");
+            click(resolution, "Resolve");
             tab(app, "Completed complaints");
             waitFor(() -> hasTicket(app, 1007, Status.RESOLVED));
+            verifyCell(app, 1007, "Status", "RESOLVED", 0xDCFCE7, 0x15803D);
+            verifyCell(app, 1007, "Deadline", "(met)", 0xDCFCE7, 0x15803D);
             capture(app, output, "09-completed-complaints");
             login(app, "admin");
             waitFor(() -> hasTicket(app, 1007, Status.RESOLVED));
@@ -117,11 +194,13 @@ public final class CaptureScreens {
                 return null;
             });
             waitFor(() -> dialog("Message") != null);
-            close(edt(() -> dialog("Message")));
+            JDialog saved = edt(() -> dialog("Message"));
+            verifyMessage(saved, 0xDCFCE7, 0x15803D);
+            close(saved);
             if (!Files.readString(csv).contains("Workshop lamp failed")) throw new AssertionError("Missing CSV row");
 
             close(app);
-            ComplaintService reopened = openService(fixture, users);
+            ComplaintService reopened = openService(fixture, users, TEST_CLOCK);
             frame = edt(() -> {
                 CampusFixFrame window = new CampusFixFrame(reopened, users);
                 window.setVisible(true);
@@ -130,10 +209,12 @@ public final class CaptureScreens {
             CampusFixFrame restarted = frame;
             login(restarted, "student");
             waitFor(() -> hasTicket(restarted, 1007, Status.RESOLVED));
+            verifyCell(restarted, 1007, "Status", "RESOLVED", 0xDCFCE7, 0x15803D);
             if (reopened.eventsFor(users.login("student", "demo123"), 1007).size() != 4) {
                 throw new AssertionError("Incomplete history after reopening");
             }
             System.out.println("PASS: Swing student submit, admin assignment and CSV export, technician resolve, offline reopen, nine captures");
+            System.out.println("PASS: priority, status and deadline colors, sorted and reordered cells, selection, minimum window width, feedback dialogs");
         } finally {
             if (frame != null) close(frame);
             try (var files = Files.walk(fixture)) {
@@ -142,9 +223,53 @@ public final class CaptureScreens {
         }
     }
 
-    private static ComplaintService openService(Path fixture, UserDirectory users) {
+    private static ComplaintService openService(Path fixture, UserDirectory users, Clock clock) {
         return new ComplaintService(new FileTicketRepository(fixture.resolve("tickets.tsv")),
-            new FileTicketEventRepository(fixture.resolve("events.tsv")), users, new WeightedPriorityScorer());
+            new FileTicketEventRepository(fixture.resolve("events.tsv")), users, new WeightedPriorityScorer(), clock);
+    }
+
+    private static void verifyCell(CampusFixFrame app, int id, String heading, String text,
+                                   int background, int foreground) throws Exception {
+        select(app, id);
+        edt(() -> {
+            JTable table = find(app, JTable.class, Component::isShowing);
+            int row = table.getSelectedRow();
+            int column = table.getColumnModel().getColumnIndex(heading);
+            var renderer = table.getCellRenderer(row, column);
+            verifyColors(table.prepareRenderer(renderer, row, column),
+                table.getSelectionBackground().getRGB() & 0xFFFFFF,
+                table.getSelectionForeground().getRGB() & 0xFFFFFF);
+            table.clearSelection();
+            JLabel cell = (JLabel) table.prepareRenderer(renderer, row, column);
+            verifyColors(cell, background, foreground);
+            if (!cell.getText().contains(text)) throw new AssertionError("Missing " + heading + " text: " + text);
+            Dimension original = app.getSize();
+            try {
+                app.setSize(app.getMinimumSize());
+                app.validate();
+                if (cell.getPreferredSize().width > table.getCellRect(row, column, false).width) {
+                    throw new AssertionError("Clipped " + heading + " at minimum window width: " + cell.getText());
+                }
+            } finally {
+                app.setSize(original);
+                app.validate();
+            }
+            return null;
+        });
+    }
+
+    private static void verifyMessage(JDialog dialog, int background, int foreground) throws Exception {
+        edt(() -> {
+            verifyColors(find(dialog, JTextArea.class, Component::isShowing), background, foreground);
+            return null;
+        });
+    }
+
+    private static void verifyColors(Component component, int background, int foreground) {
+        if (component == null || (component.getBackground().getRGB() & 0xFFFFFF) != background
+            || (component.getForeground().getRGB() & 0xFFFFFF) != foreground) {
+            throw new AssertionError(String.format("Expected background #%06X and foreground #%06X", background, foreground));
+        }
     }
 
     private static boolean labeled(JTextField field, String name) {

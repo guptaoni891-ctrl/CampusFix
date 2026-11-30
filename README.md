@@ -106,6 +106,8 @@ The test suite validates login, inheritance, permissions, invalid inputs, ticket
 
 ## Deadline and reporting rules
 
+Complaint tables and details use the same colors in every role. Priority runs from green (LOW) through amber (MEDIUM) and orange (HIGH) to red (CRITICAL). Statuses use amber (OPEN), blue (ASSIGNED), purple (IN_PROGRESS), and green (RESOLVED). Deadline labels use green for on track or met, amber for due soon, red for overdue or late, and grey when the resolution outcome is unknown. Each indicator includes text, and selected table rows use Swing's normal highlight.
+
 The Statistics tab counts tickets by status. A deadline is calculated by adding 4 hours for CRITICAL, 24 for HIGH, 72 for MEDIUM, and 168 for LOW. Priority ranking uses 20, 40, 60, and 90 points for LOW through CRITICAL. Unresolved overdue work gets 10 extra points. Missing resolution events remain unknown in deadline summaries.
 
 The assignment dialog orders technicians by category-specialty match, then active workload, then ID. The administrator confirms a choice. Reassignment preserves IN_PROGRESS and transfers access to the new assignee.

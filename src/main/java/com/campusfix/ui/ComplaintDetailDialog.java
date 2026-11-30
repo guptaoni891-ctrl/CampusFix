@@ -7,10 +7,12 @@ import com.campusfix.model.TicketEvent;
 import com.campusfix.service.SlaAssessment;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -28,11 +30,19 @@ final class ComplaintDetailDialog {
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         String header = ticket.getTitle() + "\nLocation: " + ticket.getLocation()
             + "    Category: " + ticket.getCategory()
-            + "\nPriority: " + ticket.getSeverity() + "    Status: " + ticket.getStatus()
-            + "\nDeadline: " + date.format(details.deadline().deadline())
-            + "    " + details.deadline().status().name().replace('_', ' ')
             + "\n\n" + ticket.getDescription();
-        panel.add(new JScrollPane(textArea(header, 7, false)), BorderLayout.NORTH);
+        JPanel indicators = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        indicators.add(UiColors.priority(ticket.getSeverity()).label("Priority: " + ticket.getSeverity()));
+        indicators.add(UiColors.status(ticket.getStatus()).label("Status: " + ticket.getStatus()));
+        SlaAssessment deadline = details.deadline();
+        JLabel deadlineLabel = UiColors.deadline(deadline.status()).label("Deadline: "
+            + date.format(deadline.deadline()) + " (" + deadline.status().name().replace('_', ' ') + ")");
+        deadlineLabel.setToolTipText(deadline.displayText());
+        indicators.add(deadlineLabel);
+        JPanel overview = new JPanel(new BorderLayout(0, 5));
+        overview.add(indicators, BorderLayout.NORTH);
+        overview.add(new JScrollPane(textArea(header, 6, false)), BorderLayout.CENTER);
+        panel.add(overview, BorderLayout.NORTH);
 
         DefaultTableModel model = new DefaultTableModel(new String[] {"Date", "Event", "Actor", "Note"}, 0) {
             @Override
@@ -72,7 +82,7 @@ final class ComplaintDetailDialog {
         int choice = JOptionPane.showOptionDialog(owner, panel, title, JOptionPane.DEFAULT_OPTION,
             JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
         if (choice != 1) return null;
-        return JOptionPane.showInputDialog(owner, action);
+        return UiColors.BLUE.prompt(owner, action, action, "Save");
     }
 
     private static JTextArea textArea(String text, int rows, boolean editable) {
