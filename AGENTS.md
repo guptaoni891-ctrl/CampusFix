@@ -54,8 +54,8 @@ The batch scripts prefer `%JAVA_HOME%\bin` over the first Java installation on `
 On macOS/Linux:
 
 ```bash
-./test.sh
-./run.sh
+bash test.sh
+bash run.sh
 ```
 
 The shell scripts also prefer `$JAVA_HOME/bin` when `JAVA_HOME` is configured.

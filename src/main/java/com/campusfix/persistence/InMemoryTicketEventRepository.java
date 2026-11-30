@@ -1,7 +1,6 @@
 package com.campusfix.persistence;
 
 import com.campusfix.model.TicketEvent;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;

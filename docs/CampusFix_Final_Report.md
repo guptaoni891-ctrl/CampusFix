@@ -117,7 +117,7 @@ The Statistics tab counts each workflow state and the total in the administrator
 <!-- page -->
 ## Swing Interface and Student Views
 
-`CampusFixFrame` uses a menu bar, tabbed navigation, standard buttons and bordered forms. `ComplaintTablePanel` pairs a sortable `JTable` with a read-only table model. The frame loads records and exports in the background, then updates Swing on the event-dispatch thread. [1]
+`CampusFixFrame` uses a menu bar, tabbed navigation, standard buttons and bordered forms. `ComplaintTablePanel` pairs a sortable `JTable` with a read-only table model. The frame loads records and exports in the background, then updates Swing on the event-dispatch thread. Priority, status, and deadline labels use the same colors across all three roles. [1]
 
 ![Figure 5. Sign-in screen with blank fields](screenshots/simplified/01-login.png)
 
@@ -159,11 +159,11 @@ The suite uses deterministic clocks for algorithm expectations and synthetic tem
 
 ### Verified Results
 
-- Windows `test.bat` and Git Bash `./test.sh` passed with JDK 21 and `--release 17`.
+- Windows `test.bat` and Git Bash `bash test.sh` passed with JDK 21 and `--release 17`.
 - File-backed checks passed for the three role workflows, rejected logins and unauthorized operations, reassignment, mandatory resolution notes, v1 compatibility, malformed events, and reopening saved records.
 - Priority, SLA, recommendations, combined filtering, sorting, analytics, and CSV checks passed. Export tests verify protected text, scoped row order, and refusal to overwrite a file.
 - Direct JDBC checks passed with Xerial 3.46.1.3 and SLF4J 2.0.16. A fresh SQLite file initialized both schemas. After creating, assigning, reassigning, and resolving a ticket, fresh repository instances recovered its final state and chronological history. The SQLite analytics fixture matched the file-backed expectations.
-- The Swing harness submitted, assigned and resolved a new complaint, exported CSV through the menu, reopened a fresh file-backed workspace, and captured nine views.
+- The Swing harness submitted, assigned and resolved a new complaint, exported CSV through the menu, reopened a fresh file-backed workspace, and captured nine views. It also checked indicator colors, selected rows, and readable labels at the minimum window width.
 - Maven execution was unavailable on the verification host. The offline scripts intentionally omit the optional driver and the JDBC-enabled run exercises it explicitly.
 
 <!-- page -->
