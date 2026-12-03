@@ -9,7 +9,7 @@ The project targets Java 17 and uses Swing, Java NIO, Java Preferences, and opti
 Install a **JDK 17 or newer** and use a computer with a graphical desktop. Download and extract the source ZIP, or clone the submission branch.
 
 ~~~bash
-git clone --branch codex/campusfix-simplification --single-branch https://github.com/guptaoni891-ctrl/CampusFix.git
+git clone https://github.com/guptaoni891-ctrl/CampusFix.git
 cd CampusFix
 ~~~
 
