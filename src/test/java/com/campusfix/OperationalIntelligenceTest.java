@@ -179,6 +179,11 @@ public final class OperationalIntelligenceTest {
 
             service.assign(administrator, ticket.getId(), users.technicians().get(0));
             service.changeStatus(firstTechnician, ticket.getId(), Status.IN_PROGRESS);
+            Complaint beforeReassignment = service.get(firstTechnician, ticket.getId());
+            int historySize = service.eventsFor(administrator, ticket.getId()).size();
+            service.assign(administrator, ticket.getId(), users.technicians().get(0));
+            require(service.eventsFor(administrator, ticket.getId()).size() == historySize,
+                "Selecting the current technician must not invent a reassignment event");
             expectValidation(() -> service.recommendTechnicians(student, ticket.getId()));
             service.assign(administrator, ticket.getId(), users.technicians().get(1));
 
@@ -194,6 +199,8 @@ public final class OperationalIntelligenceTest {
 
             expectValidation(() -> service.addProgressNote(firstTechnician, ticket.getId(),
                 "The old technician must no longer have access."));
+            expectValidation(() -> service.queueDetails(firstTechnician, beforeReassignment));
+            expectValidation(() -> service.complaintReportDetails(firstTechnician, beforeReassignment));
             expectValidation(() -> service.changeStatus(firstTechnician, ticket.getId(), Status.RESOLVED,
                 "The old technician must not resolve the reassigned ticket."));
             service.addProgressNote(secondTechnician, ticket.getId(),

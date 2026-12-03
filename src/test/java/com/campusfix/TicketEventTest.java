@@ -19,6 +19,7 @@ import com.campusfix.service.WeightedPriorityScorer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -146,6 +147,16 @@ public final class TicketEventTest {
         FileTicketEventRepository emptyHistory = new FileTicketEventRepository(directory.resolve("legacy-events.tsv"));
         require(emptyHistory.findByComplaintId(1442).isEmpty(),
             "Legacy complaints must not receive invented historical events");
+        Path duplicate = directory.resolve("duplicate-id.tsv");
+        String validRecord = Files.readString(legacyFile);
+        Files.writeString(duplicate, validRecord.repeat(2));
+        expectStorageFailure("Duplicate complaint ID: 1442", () -> new FileTicketRepository(duplicate));
+        require(Files.readString(duplicate).equals(validRecord.repeat(2)),
+            "Reject duplicate stored IDs without changing the file");
+        fields[7] = "";
+        Path missingTime = directory.resolve("missing-timestamp.tsv");
+        Files.writeString(missingTime, String.join("\t", fields));
+        expectStorageFailure("Could not load ticket file", () -> new FileTicketRepository(missingTime));
     }
 
     private static void testMalformedEventFailure(Path directory) throws Exception {
@@ -203,7 +214,33 @@ public final class TicketEventTest {
         User first = users.login("tech", "demo123");
         User second = users.login("tech2", "demo123");
         int id = complaint.getId();
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                CREATE TRIGGER reject_assignment BEFORE INSERT ON complaint_events
+                WHEN NEW.event_type = 'TECHNICIAN_ASSIGNED'
+                BEGIN SELECT RAISE(ABORT, 'test assignment failure'); END
+                """);
+            expectStorageFailure("Database complaint and activity write error",
+                () -> service.assign(admin, id, users.technicians().get(0)));
+            require(service.get(admin, id).getStatus() == Status.OPEN && service.eventsFor(admin, id).size() == 1,
+                "A failed event insert must roll back the SQLite assignment");
+            statement.executeUpdate("DROP TRIGGER reject_assignment");
+        }
         service.assign(admin, id, users.technicians().get(0));
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                CREATE TRIGGER reject_status BEFORE INSERT ON complaint_events
+                WHEN NEW.event_type = 'STATUS_CHANGED'
+                BEGIN SELECT RAISE(ABORT, 'test status failure'); END
+                """);
+            expectStorageFailure("Database complaint and activity write error",
+                () -> service.changeStatus(first, id, Status.IN_PROGRESS));
+            require(service.get(admin, id).getStatus() == Status.ASSIGNED && service.eventsFor(admin, id).size() == 2,
+                "A failed event insert must roll back the SQLite status change");
+            statement.executeUpdate("DROP TRIGGER reject_status");
+        }
         service.changeStatus(first, id, Status.IN_PROGRESS);
         service.assign(admin, id, users.technicians().get(1));
         expectValidation(() -> service.addProgressNote(first, id, "Former assignee"));
@@ -218,7 +255,26 @@ public final class TicketEventTest {
         require(history.size() == 6 && isChronological(history)
             && history.get(5).getEventType() == TicketEventType.TICKET_RESOLVED,
             "SQLite activity must survive repository reload in chronology");
-        System.out.println("PASS: SQLite schema, workflow, authorization, and reopened complaint/event stores");
+        expectStorageFailure("Database ticket-event write error", () -> events.save(new TicketEvent(
+            events.nextId(), 9999, admin.getId(), TicketEventType.COMMENT_ADDED, LocalDateTime.now(clock), "Orphan")));
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE complaint_events SET event_timestamp = 'bad timestamp'");
+            expectStorageFailure("Database ticket-event read error for complaint #" + id,
+                () -> reopened.eventsFor(admin, id));
+            statement.executeUpdate("UPDATE complaints SET created_at = 'bad timestamp'");
+            expectStorageFailure("Invalid stored record for complaint #" + id, () -> reopened.get(admin, id));
+        }
+        System.out.println("PASS: SQLite workflow, reload, assignment/status rollback, foreign key, and timestamp errors");
+    }
+
+    private static void expectStorageFailure(String message, Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("Expected storage failure: " + message);
+        } catch (IllegalStateException expected) {
+            require(expected.getMessage().contains(message), "Unexpected storage error: " + expected.getMessage());
+        }
     }
 
     private static boolean isChronological(List<TicketEvent> events) {

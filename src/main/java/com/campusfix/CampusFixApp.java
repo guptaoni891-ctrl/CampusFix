@@ -13,6 +13,7 @@ import com.campusfix.service.WeightedPriorityScorer;
 import com.campusfix.ui.CampusFixFrame;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
 import java.util.Arrays;
 import javax.swing.SwingUtilities;
 
@@ -44,7 +45,8 @@ public final class CampusFixApp {
         }
 
         UserDirectory users = new UserDirectory();
-        ComplaintService service = new ComplaintService(tickets, events, users, new WeightedPriorityScorer());
+        ComplaintService service = new ComplaintService(tickets, events, users, new WeightedPriorityScorer(),
+            Clock.systemDefaultZone(), directory.resolve("attachments"));
         if (!Arrays.asList(args).contains("--empty")) DemoSeeder.seedIfEmpty(service, users);
         SwingUtilities.invokeLater(() -> {
             CampusFixFrame frame = new CampusFixFrame(service, users);

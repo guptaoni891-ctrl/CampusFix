@@ -18,3 +18,26 @@ data/*
 .vscode/
 .env
 .env.*
+
+# Local uploads, exports, and private submission copies
+/attachments/
+/uploads/
+/private/
+/CampusFix_Source_Code.zip
+/reports/CampusFix_Final_Project_Report.docx
+/reports/CampusFix_Final_Project_Report_Improved.*
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Editor, OS, and report-build artifacts
+*.bak
+*.swp
+*~
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+/tmp/
+/temp/

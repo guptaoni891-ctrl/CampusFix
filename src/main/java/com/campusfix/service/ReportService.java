@@ -26,6 +26,11 @@ public final class ReportService {
     }
 
     public void export(User actor, Path file, ReportType type, ComplaintFilter filter) throws IOException {
+        export(actor, file, type, filter, false);
+    }
+
+    public void export(User actor, Path file, ReportType type, ComplaintFilter filter, boolean replaceExisting)
+            throws IOException {
         Objects.requireNonNull(actor, "actor");
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(type, "type");
@@ -33,16 +38,17 @@ public final class ReportService {
         switch (type) {
             case ALL_COMPLAINTS -> CsvExporter.export(
                 file, queryService.query(actor, ComplaintFilter.none(), ComplaintSort.PRIORITY_DESC),
-                complaintService);
+                complaintService, actor, replaceExisting);
             case FILTERED_COMPLAINTS -> CsvExporter.export(
-                file, queryService.query(actor, criteria, ComplaintSort.PRIORITY_DESC), complaintService);
+                file, queryService.query(actor, criteria, ComplaintSort.PRIORITY_DESC),
+                complaintService, actor, replaceExisting);
             case SLA_SUMMARY -> {
                 requireAdministrator(actor);
-                CsvExporter.exportSlaSummary(file, analyticsService.analyze(actor, criteria));
+                CsvExporter.exportSlaSummary(file, analyticsService.analyze(actor, criteria), replaceExisting);
             }
             case TECHNICIAN_SUMMARY -> {
                 requireAdministrator(actor);
-                CsvExporter.exportTechnicianSummary(file, analyticsService.analyze(actor, criteria));
+                CsvExporter.exportTechnicianSummary(file, analyticsService.analyze(actor, criteria), replaceExisting);
             }
         }
     }
@@ -55,10 +61,15 @@ public final class ReportService {
 
     /** Export current table rows in display order, checking visibility again at write time. */
     public void exportVisibleSelection(User actor, Path file, List<Integer> complaintIds) throws IOException {
+        exportVisibleSelection(actor, file, complaintIds, false);
+    }
+
+    public void exportVisibleSelection(User actor, Path file, List<Integer> complaintIds, boolean replaceExisting)
+            throws IOException {
         Map<Integer, Complaint> visible = complaintService.visibleTo(actor).stream()
             .collect(Collectors.toMap(Complaint::getId, Function.identity()));
         List<Complaint> selected = complaintIds.stream().distinct().map(visible::get)
             .filter(Objects::nonNull).toList();
-        CsvExporter.export(file, selected, complaintService);
+        CsvExporter.export(file, selected, complaintService, actor, replaceExisting);
     }
 }

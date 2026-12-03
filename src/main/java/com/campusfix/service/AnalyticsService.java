@@ -6,12 +6,13 @@ import com.campusfix.model.Role;
 import com.campusfix.model.Severity;
 import com.campusfix.model.Status;
 import com.campusfix.model.Technician;
+import com.campusfix.model.TicketEvent;
+import com.campusfix.model.TicketEventType;
 import com.campusfix.model.User;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
+import java.util.stream.Collectors;
 
 /** Central, authorization-aware analytics aggregation service. */
 public final class AnalyticsService {
@@ -40,6 +43,10 @@ public final class AnalyticsService {
         return aggregate(actor, complaints, criteria);
     }
 
+    public ComplaintFilter creationFilter(ReportingPeriod period) {
+        return Objects.requireNonNull(period, "period").creationFilter(complaintService.now().toLocalDate());
+    }
+
     private AnalyticsSnapshot aggregate(User actor, List<Complaint> complaints, ComplaintFilter filter) {
         Map<Status, Long> statuses = countByStatus(complaints);
         Map<Category, Long> categories = enumCounts(Category.values());
@@ -51,12 +58,26 @@ public final class AnalyticsService {
         long dueSoon = 0;
         long slaMet = 0;
         long slaBreached = 0;
+        long reopened = 0;
+        long ratingCount = 0;
+        long ratingSum = 0;
 
         for (Complaint complaint : complaints) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
             increment(categories, complaint.getCategory());
             increment(severities, complaint.getSeverity());
             trend.merge(complaint.getCreatedAt().toLocalDate(), 1L, Long::sum);
-            SlaAssessment sla = complaintService.slaFor(complaint);
+            List<TicketEvent> history = complaintService.historyForVisibleComplaint(actor, complaint);
+            boolean wasReopened = false;
+            for (TicketEvent event : history) {
+                if (event.getEventType() == TicketEventType.TICKET_REOPENED) wasReopened = true;
+                if (event.getRating() != null) {
+                    ratingSum += event.getRating();
+                    ratingCount++;
+                }
+            }
+            if (wasReopened) reopened++;
+            SlaAssessment sla = complaintService.resolutionReview(complaint, history).sla();
             slaByComplaint.put(complaint.getId(), sla);
             if (sla.status() == SlaStatus.OVERDUE) overdue++;
             if (sla.status() == SlaStatus.DUE_SOON) dueSoon++;
@@ -73,7 +94,8 @@ public final class AnalyticsService {
             complaints.size(), statuses, resolutionRate, overdue, dueSoon,
             average(resolutionDurations), categories, severities,
             technicianPerformance(actor, complaints, slaByComplaint), knownSla, slaMet, slaBreached,
-            complianceRate, new LinkedHashMap<>(trend), filter);
+            complianceRate, trend, filter, reopened, ratingCount == 0 ? OptionalDouble.empty()
+                : OptionalDouble.of((double) ratingSum / ratingCount));
     }
 
     /** Counts the same authorized snapshot that the workspace displays. */
@@ -88,10 +110,12 @@ public final class AnalyticsService {
         List<Technician> technicians = actor.getRole() == Role.ADMIN
             ? directory.technicians()
             : directory.technicians().stream().filter(tech -> tech.getId().equals(actor.getId())).toList();
+        Map<String, List<Complaint>> assignments = complaints.stream()
+            .filter(complaint -> complaint.getTechnicianId() != null)
+            .collect(Collectors.groupingBy(Complaint::getTechnicianId));
         List<TechnicianPerformance> result = new ArrayList<>();
         for (Technician technician : technicians) {
-            List<Complaint> assigned = complaints.stream()
-                .filter(complaint -> technician.getId().equals(complaint.getTechnicianId())).toList();
+            List<Complaint> assigned = assignments.getOrDefault(technician.getId(), List.of());
             long active = assigned.stream().filter(complaint -> complaint.getStatus() != Status.RESOLVED).count();
             long resolved = assigned.stream().filter(complaint -> complaint.getStatus() == Status.RESOLVED).count();
             long overdue = assigned.stream().filter(complaint -> complaint.getStatus() != Status.RESOLVED)
@@ -135,7 +159,7 @@ public final class AnalyticsService {
 
     private static Optional<Duration> average(List<Duration> durations) {
         if (durations.isEmpty()) return Optional.empty();
-        long totalSeconds = durations.stream().mapToLong(Duration::getSeconds).sum();
-        return Optional.of(Duration.ofSeconds(totalSeconds / durations.size()));
+        Duration total = durations.stream().reduce(Duration.ZERO, Duration::plus);
+        return Optional.of(total.dividedBy(durations.size()));
     }
 }

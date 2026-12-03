@@ -1,15 +1,18 @@
 package com.campusfix.persistence;
 
+import com.campusfix.model.ComplaintAttachment.EvidenceType;
 import com.campusfix.model.TicketEvent;
 import com.campusfix.model.TicketEventType;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -18,8 +21,6 @@ import java.util.Map;
 
 /** Separate versioned event file that leaves legacy complaint records unchanged. */
 public final class FileTicketEventRepository implements TicketEventRepository {
-    private static final int FIELD_COUNT = 7;
-    private static final String VERSION = "v1";
     private final Path path;
     private final Map<Long, TicketEvent> events = new LinkedHashMap<>();
 
@@ -29,7 +30,7 @@ public final class FileTicketEventRepository implements TicketEventRepository {
     }
 
     private void load() {
-        if (!Files.exists(path)) return;
+        if (Files.notExists(path)) return;
         int lineNumber = 0;
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String line;
@@ -38,17 +39,24 @@ public final class FileTicketEventRepository implements TicketEventRepository {
                 if (line.isBlank()) continue;
                 try {
                     String[] fields = line.split("\\t", -1);
-                    if (fields.length != FIELD_COUNT) {
-                        throw new IllegalArgumentException("expected " + FIELD_COUNT + " fields but found " + fields.length);
+                    if (fields.length != 7 && fields.length != 8 && fields.length != 9) {
+                        throw new IllegalArgumentException("expected 7, 8 or 9 fields but found " + fields.length);
                     }
                     for (int index = 0; index < fields.length; index++) fields[index] = decode(fields[index]);
-                    if (!VERSION.equals(fields[6])) {
-                        throw new IllegalArgumentException("unsupported event record version " + fields[6]);
+                    boolean hasRepairEvidence = fields.length == 9;
+                    boolean hasRating = fields.length == 8;
+                    String version = fields[fields.length - 1];
+                    String expectedVersion = hasRepairEvidence ? "v2" : hasRating ? "v3" : "v1";
+                    if (!expectedVersion.equals(version)) {
+                        throw new IllegalArgumentException("unsupported event record version " + version);
                     }
+                    int complaintId = Integer.parseInt(fields[1]);
                     TicketEvent event = new TicketEvent(
-                        Long.parseLong(fields[0]), Integer.parseInt(fields[1]), fields[2],
+                        Long.parseLong(fields[0]), complaintId, fields[2],
                         TicketEventType.valueOf(fields[3]), LocalDateTime.parse(fields[4]),
-                        fields[5].isEmpty() ? null : fields[5]);
+                        fields[5], hasRepairEvidence ? fields[6] : null,
+                        hasRepairEvidence ? AttachmentMetadata.decode(complaintId, fields[7], EvidenceType.AFTER)
+                            : List.of(), hasRating ? Integer.valueOf(fields[6]) : null);
                     if (events.putIfAbsent(event.getEventId(), event) != null) {
                         throw new IllegalArgumentException("duplicate event ID " + event.getEventId());
                     }
@@ -88,13 +96,21 @@ public final class FileTicketEventRepository implements TicketEventRepository {
             temporary = Files.createTempFile(directory, "campusfix-events-", ".tmp");
             try (BufferedWriter writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                 for (TicketEvent stored : replacement.values()) {
-                    String[] fields = {
+                    List<String> fields = new ArrayList<>(List.of(
                         String.valueOf(stored.getEventId()), String.valueOf(stored.getComplaintId()),
                         stored.getActorId(), stored.getEventType().name(), stored.getTimestamp().toString(),
-                        stored.getNote() == null ? "" : stored.getNote(), VERSION
-                    };
-                    for (int index = 0; index < fields.length; index++) fields[index] = encode(fields[index]);
-                    writer.write(String.join("\t", fields));
+                        stored.getNote() == null ? "" : stored.getNote()));
+                    if (stored.getRating() != null) {
+                        fields.add(stored.getRating().toString());
+                        fields.add("v3");
+                    } else if (stored.getRepairNote() != null || !stored.getRepairPhotographs().isEmpty()) {
+                        fields.add(stored.getRepairNote() == null ? "" : stored.getRepairNote());
+                        fields.add(AttachmentMetadata.encode(stored.getRepairPhotographs()));
+                        fields.add("v2");
+                    } else {
+                        fields.add("v1");
+                    }
+                    writer.write(String.join("\t", fields.stream().map(FileTicketEventRepository::encode).toList()));
                     writer.newLine();
                 }
             }
@@ -115,13 +131,8 @@ public final class FileTicketEventRepository implements TicketEventRepository {
         try {
             Files.move(temporary, destination,
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException atomicFailure) {
-            try {
-                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException fallbackFailure) {
-                fallbackFailure.addSuppressed(atomicFailure);
-                throw fallbackFailure;
-            }
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

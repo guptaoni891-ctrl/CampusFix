@@ -1,12 +1,15 @@
 package com.campusfix.service;
 
 import com.campusfix.model.Complaint;
+import com.campusfix.model.Status;
 import com.campusfix.model.User;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Applies reusable filtering and sorting rules outside Swing components. */
 public final class ComplaintQueryService {
@@ -31,8 +34,15 @@ public final class ComplaintQueryService {
             .toList();
     }
 
+    /** Finds matching IDs in an already authorized queue without changing its order or copying tickets. */
+    public static Set<Integer> matchingQueueIds(List<Complaint> source, Status status, String searchText) {
+        String search = normalizedSearch(searchText);
+        return source.stream().filter(complaint -> matchesQueue(complaint, status, search))
+            .map(Complaint::getId).collect(Collectors.toUnmodifiableSet());
+    }
+
     private boolean matches(Complaint complaint, ComplaintFilter filter) {
-        if (filter.status() != null && complaint.getStatus() != filter.status()) return false;
+        if (!matchesQueue(complaint, filter.status(), normalizedSearch(filter.searchText()))) return false;
         if (filter.severity() != null && complaint.getSeverity() != filter.severity()) return false;
         if (filter.category() != null && complaint.getCategory() != filter.category()) return false;
         LocalDate created = complaint.getCreatedAt().toLocalDate();
@@ -47,13 +57,19 @@ public final class ComplaintQueryService {
                 return false;
             }
         }
-        if (filter.searchText() != null) {
-            String search = filter.searchText().toLowerCase(Locale.ROOT);
-            String text = (complaint.getId() + " " + complaint.getTitle() + " "
-                + complaint.getLocation()).toLowerCase(Locale.ROOT);
-            if (!text.contains(search)) return false;
-        }
         return true;
+    }
+
+    private static String normalizedSearch(String search) {
+        return search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean matchesQueue(Complaint complaint, Status status, String search) {
+        if (status != null && complaint.getStatus() != status) return false;
+        if (search.isEmpty()) return true;
+        String text = (complaint.getId() + " " + complaint.getTitle() + " " + complaint.getLocation()
+            + " " + complaint.getCategory().name()).toLowerCase(Locale.ROOT);
+        return text.contains(search);
     }
 
     private Comparator<Complaint> comparator(ComplaintSort sort) {
